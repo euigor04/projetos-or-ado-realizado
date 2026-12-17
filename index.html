@@ -37,16 +37,18 @@ th{font-weight:500;color:var(--mut);font-size:13px}
 tfoot td{font-weight:600;border-bottom:0}
 ul{margin:0;padding-left:18px}li{margin:0 0 7px}
 .foot{color:var(--mut);font-size:12.5px;margin-top:18px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+select{font:inherit;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 </style>
 </head>
 <body>
 <main>
-<h1>Projetos: realizado × orçado</h1>
-<p class="sub">Economicidade do setor, mês a mês e por rubrica.</p>
-<div class="note"><b>Leitura do período.</b> Realizado de <span id="per"></span> de 2026 comparado ao orçado de 2026 nos mesmos meses. Rubricas sem lançamento no realizado aparecem como economia total; confirme se não há despesas ainda não lançadas.</div>
+<div class="top"><div><h1>Projetos: realizado × orçado</h1>
+<p class="sub">Economicidade do setor, mês a mês e por rubrica.</p></div><select id="ano" aria-label="Ano"></select></div>
+<div class="note"><b>Leitura do período.</b> Realizado de <span id="per"></span> de <span class="an"></span> comparado ao orçado de <span class="an"></span> nos mesmos meses. Rubricas sem lançamento no realizado aparecem como economia total; confirme se não há despesas ainda não lançadas.</div>
 <section class="kpis" id="kpis"></section>
 <section class="grid">
-<div class="card"><h2>Mês a mês</h2><p>Realizado e orçado de 2026, em R$.</p><div class="cv"><canvas id="c1"></canvas></div></div>
+<div class="card"><h2>Mês a mês</h2><p>Realizado e orçado de <span class="an"></span>, em R$.</p><div class="cv"><canvas id="c1"></canvas></div></div>
 <div class="card"><h2>Acumulado no ano</h2><p>Quanto o realizado fica abaixo (ou acima) do orçado ao longo dos meses.</p><div class="cv"><canvas id="c2"></canvas></div></div>
 </section>
 <section class="grid">
@@ -54,86 +56,125 @@ ul{margin:0;padding-left:18px}li{margin:0 0 7px}
 <div class="card"><h2>O que os números mostram</h2><p>Leituras calculadas a partir das planilhas.</p><ul id="ins"></ul></div>
 </section>
 <section class="card wide"><h2>Por rubrica</h2><p>Economia = orçado − realizado. Verde: gastou menos que o orçado. Vermelho: gastou mais.</p><div class="scroll"><table id="tb"></table></div></section>
-<p class="foot">Fontes: COPIA_PROJETOS_ORÇAMENTO.xlsx (realizado, jan–out/2026) e OBZ_PROJETOS_2026.xlsx (orçado). Novembro e dezembro de 2026 ainda não têm lançamentos. O total anual da aba Resumo do orçado (R$ 173.413) não inclui Benefícios; aqui os valores mensais foram somados, com Benefícios (R$ 32.234), chegando a R$ 205.646. A rubrica “Outras” reúne documentação e despesas extras.</p>
+<p class="foot" id="foot"></p>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script>
 const M=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-const fx=(v,n)=>Array(n).fill(v);
-/* Base de dados: troque os valores abaixo para atualizar o ano ou o orçamento */
-const D={
- real:{rot:'Realizado 2026',r:{
-  'Folha':[1324.7,4221.61,5263.13,6719.68,6915.57,6416.63,6377.97,7001.37,5944.03,5963.67],
-  'Encargos':[439.8,1401.57,1747.36,2230.93,2295.97,2130.32,2117.49,2324.45,1973.42,1979.94],
-  'Benefícios':[688.9,982.6,1124.1,1689.8,1494,1668.1,1581,1584.2,1584.2,1584.2],
-  'Material escritório':fx(0,10),
-  'Material limpeza':fx(0,10),
-  'Lanches':[0,0,0,0,550.9,0,0,0,0,0],
-  'Terceirizados':fx(0,10),
-  'Outras':[0,0,0,21.9,10,0,31.9,0,0,0]}},
- orc:{rot:'Orçado 2026',r:{
-  'Folha':[3386.55].concat(fx(6561.44,6),fx(6922.32,5)),
-  'Encargos':[5498.63].concat(fx(2178.4,6),fx(2298.21,5)),
-  'Benefícios':fx(5378.84,3).concat(fx(1895,8),[937]),
-  'Material escritório':[0].concat(fx(2000,11)),
-  'Material limpeza':[0,0].concat(fx(400,10)),
-  'Lanches':[0].concat(fx(50,11)),
-  'Terceirizados':[0,9436].concat(fx(3000,10)),
-  'Outras':fx(0,12)}}
+/* ===== DADOS =====
+ Para incluir outro ano (ex.: 2025): descomente o bloco de exemplo no fim de ANOS, ajuste a fonte e preencha os valores.
+ - orc:  12 valores por rubrica (jan a dez).
+ - real: um valor por mês já lançado, começando em jan (o painel descobre sozinho até que mês vai).
+ - Rubrica ausente conta como zero; rubrica nova aparece sozinha na tabela e nos gráficos.
+ - Use os mesmos nomes de rubrica nos dois blocos (e nos outros anos) para a comparação funcionar.
+ O seletor de ano aparece automaticamente quando houver mais de um ano. */
+const ANOS={
+ 2026:{fonte:"Fontes: COPIA_PROJETOS_ORÇAMENTO.xlsx (realizado, jan–out/2026) e OBZ_PROJETOS_ACIC_-_Orçamento_2026_ATUAL.xlsx (orçado). Novembro e dezembro de 2026 ainda não têm lançamentos. Cada rubrica corresponde a uma linha da aba OBZ Despesas Detalhadas; Folha e Encargos vêm da aba Resumo Despesa. Serviços terceirizados: orçado de R$ 3.000 em março.",
+ real:{
+  "Folha":[1324.7, 4221.61, 5263.13, 6719.68, 6915.57, 6416.63, 6377.97, 7001.37, 5944.03, 5963.67],
+  "Encargos":[439.8, 1401.57, 1747.36, 2230.93, 2295.97, 2130.32, 2117.49, 2324.45, 1973.42, 1979.94],
+  "Material escritório":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Material limpeza":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Lanches":[0.0, 0.0, 0.0, 0.0, 550.92, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Serviços terceirizados":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Locação de estruturas e equipamentos":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Logística e transporte":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Infraestrutura do projeto":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Materiais especiais":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Taxa de transferência Eduzz":[0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Patente (nome dos projetos)":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Plano de saúde":[667.12, 667.12, 667.12, 667.12, 667.12, 667.12, 667.12, 713.82, 713.82, 713.82],
+  "Vale alimentação":[21.76, 315.52, 456.96, 1022.72, 826.88, 1000.96, 913.92, 870.4, 870.4, 870.4],
+  "Comissão de projetos":[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Uber":[0.0, 0.0, 0.0, 21.91, 0.0, 0.0, 31.88, 0.0, 0.0, 0.0]},
+ orc:{
+  "Folha":[4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01, 4926.01],
+  "Encargos":[6009.73, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43, 1635.43],
+  "Material escritório":[0.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0],
+  "Material limpeza":[0.0, 0.0, 400.0, 400.0, 400.0, 400.0, 400.0, 400.0, 400.0, 400.0, 400.0, 400.0],
+  "Lanches":[0.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0],
+  "Serviços terceirizados":[0.0, 0.0, 3000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Locação de estruturas e equipamentos":[0.0, 660.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Logística e transporte":[0.0, 3000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Infraestrutura do projeto":[0.0, 76.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Materiais especiais":[0.0, 2700.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Taxa de transferência Eduzz":[108.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Patente (nome dos projetos)":[788.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Plano de saúde":[937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0, 937.0],
+  "Vale alimentação":[958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 958.0, 0.0],
+  "Comissão de projetos":[3483.84, 3483.84, 3483.84, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+  "Uber":[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+/* 2025:{fonte:'Fontes: ...',
+  real:{'Folha':[],'Encargos':[],'Benefícios':[]},
+  orc:{'Folha':[],'Encargos':[],'Benefícios':[]}}, */
 };
-const keys=Object.keys(D.real.r),n=D.real.r.Folha.length;
+const $=id=>document.getElementById(id);
 const sum=(a,i=0,j=a.length)=>a.slice(i,j).reduce((x,y)=>x+y,0);
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const pct=v=>(v*100).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
-const tot=(o,i)=>keys.reduce((x,k)=>x+o.r[k][i],0);
-const realM=M.map((_,i)=>i<n?tot(D.real,i):null), orcM=M.map((_,i)=>tot(D.orc,i));
-const R=sum(realM,0,n),B=sum(orcM,0,n),B12=sum(orcM),E=B-R,EP=E/B;
-const rr=sum(realM,2,n)/(n-2),proj=rr*12,pd=(B12-proj)/B12;
 const cls=v=>v>=0?'pos':'neg';
-document.getElementById('per').textContent=M[0].toLowerCase()+' a '+M[n-1].toLowerCase();
-document.getElementById('kpis').innerHTML=[
- ['Realizado 2026',brl(R),'acumulado de '+M[0]+' a '+M[n-1]+'','',''],
- ['Orçado 2026',brl(B),'mesmos '+n+' meses','',''],
- ['Economicidade',pct(EP),(E>=0?'economia de ':'estouro de ')+brl(Math.abs(E)),cls(E),''],
- ['Projeção 2026',brl(proj),'ritmo de mar a out; '+pct(Math.abs(pd))+(pd>=0?' abaixo':' acima')+' do orçado anual de '+brl(B12),'','']
-].map(k=>`<div class="card k"><small>${k[0]}</small><strong class="${k[3]}">${k[1]}</strong><span>${k[2]}</span></div>`).join('');
-/* tabela */
-let rows='',byK={};
-keys.forEach(k=>{const r=sum(D.real.r[k],0,n),o=sum(D.orc.r[k],0,n),e=o-r;byK[k]={r,o,e};
- rows+=`<tr><td>${k}</td><td>${brl(r)}</td><td>${brl(r/n)}</td><td>${brl(o)}</td><td>${brl(o/n)}</td><td class="${cls(e)}">${brl(e)}</td><td class="${o?cls(e):''}">${o?pct(e/o):'sem orçamento'}</td></tr>`});
-document.getElementById('tb').innerHTML=`<thead><tr><th>Rubrica</th><th>Realizado</th><th>Média/mês</th><th>Orçado</th><th>Média/mês</th><th>Economia</th><th>Economicidade</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td>Total</td><td>${brl(R)}</td><td>${brl(R/n)}</td><td>${brl(B)}</td><td>${brl(B/n)}</td><td class="${cls(E)}">${brl(E)}</td><td class="${cls(E)}">${pct(EP)}</td></tr></tfoot>`;
-/* leituras */
-const share=(byK['Folha'].r+byK['Encargos'].r)/R;
-const big=keys.slice().sort((a,b)=>Math.abs(byK[b].e)-Math.abs(byK[a].e))[0];
-const pk=realM.slice(0,n).indexOf(Math.max(...realM.slice(0,n)));
-const ins=[
- `Folha e encargos concentram ${pct(share)} do realizado (${brl(byK['Folha'].r+byK['Encargos'].r)}).`,
- `A maior diferença está em ${big}: ${brl(Math.abs(byK[big].e))} ${byK[big].e>=0?'abaixo':'acima'} do orçado no período.`,
- `O mês de maior gasto foi ${M[pk]}, com ${brl(realM[pk])}.`,
- `No ritmo de março a outubro (${brl(rr)} por mês), 2026 fecharia perto de ${brl(proj)}, ${pct(Math.abs(pd))} ${pd>=0?'abaixo':'acima'} do orçado anual de 2026.`
-];
-if(byK['Outras'].o===0&&byK['Outras'].r>0)ins.push(`Houve ${brl(byK['Outras'].r)} em documentação e despesas extras, sem verba prevista no orçado.`);
-const un=keys.filter(k=>byK[k].r===0&&byK[k].o>0);
-if(un.length)ins.push(`Sem lançamentos no realizado: ${un.join(', ')}. São ${brl(un.reduce((x,k)=>x+byK[k].o,0))} do orçado ainda não usados.`);
-document.getElementById('ins').innerHTML=ins.map(t=>`<li>${t}</li>`).join('');
-/* gráficos */
-let charts=[];
+let charts=[],S=null;
+function render(ano){
+ const D=ANOS[ano];
+ const keys=[...new Set([...Object.keys(D.orc),...Object.keys(D.real)])];
+ const n=Math.max(1,...Object.values(D.real).map(a=>a.length));
+ const RV={},OV={};
+ keys.forEach(k=>{RV[k]=M.map((_,i)=>i<n?((D.real[k]||[])[i]||0):0);OV[k]=M.map((_,i)=>(D.orc[k]||[])[i]||0)});
+ const realM=M.map((_,i)=>i<n?keys.reduce((x,k)=>x+RV[k][i],0):null);
+ const orcM=M.map((_,i)=>keys.reduce((x,k)=>x+OV[k][i],0));
+ const R=sum(realM,0,n),B=sum(orcM,0,n),B12=sum(orcM),E=B-R,EP=B?E/B:0;
+ const full=n>=12,a0=Math.min(2,n-1),rr=sum(realM,a0,n)/(n-a0),proj=rr*12,pd=B12?(B12-proj)/B12:0;
+ const ml=M[a0].toLowerCase()+' a '+M[n-1].toLowerCase();
+ document.querySelectorAll('.an').forEach(e=>e.textContent=ano);
+ $('per').textContent=M[0].toLowerCase()+' a '+M[n-1].toLowerCase();
+ $('foot').textContent=D.fonte||'';
+ const K=[['Realizado '+ano,brl(R),'acumulado de '+M[0]+' a '+M[n-1],''],['Orçado '+ano,brl(B),'mesmos '+n+' meses',''],['Economicidade',pct(EP),(E>=0?'economia de ':'estouro de ')+brl(Math.abs(E)),cls(E)]];
+ if(!full)K.push(['Projeção '+ano,brl(proj),'ritmo de '+ml+'; '+pct(Math.abs(pd))+(pd>=0?' abaixo':' acima')+' do orçado anual de '+brl(B12),'']);
+ $('kpis').innerHTML=K.map(k=>`<div class="card k"><small>${k[0]}</small><strong class="${k[3]}">${k[1]}</strong><span>${k[2]}</span></div>`).join('');
+ const byK={};
+ keys.forEach(k=>{const r=sum(RV[k],0,n),o=sum(OV[k],0,n);byK[k]={r,o,e:o-r}});
+ const ks=keys.filter(k=>byK[k].r||byK[k].o);
+ let rows='';
+ ks.forEach(k=>{const{r,o,e}=byK[k];rows+=`<tr><td>${k}</td><td>${brl(r)}</td><td>${brl(r/n)}</td><td>${brl(o)}</td><td>${brl(o/n)}</td><td class="${cls(e)}">${brl(e)}</td><td class="${o?cls(e):''}">${o?pct(e/o):'sem orçamento'}</td></tr>`});
+ $('tb').innerHTML=`<thead><tr><th>Rubrica</th><th>Realizado</th><th>Média/mês</th><th>Orçado</th><th>Média/mês</th><th>Economia</th><th>Economicidade</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td>Total</td><td>${brl(R)}</td><td>${brl(R/n)}</td><td>${brl(B)}</td><td>${brl(B/n)}</td><td class="${cls(E)}">${brl(E)}</td><td class="${cls(E)}">${pct(EP)}</td></tr></tfoot>`;
+ const fe=(byK['Folha']?byK['Folha'].r:0)+(byK['Encargos']?byK['Encargos'].r:0);
+ const big=ks.slice().sort((a,b)=>Math.abs(byK[b].e)-Math.abs(byK[a].e))[0];
+ const pk=realM.slice(0,n).indexOf(Math.max(...realM.slice(0,n)));
+ const ins=[];
+ if(R)ins.push(`Folha e encargos concentram ${pct(fe/R)} do realizado (${brl(fe)}).`);
+ if(big)ins.push(`A maior diferença está em ${big}: ${brl(Math.abs(byK[big].e))} ${byK[big].e>=0?'abaixo':'acima'} do orçado no período.`);
+ ins.push(`O mês de maior gasto foi ${M[pk]}, com ${brl(realM[pk])}.`);
+ if(!full)ins.push(`No ritmo de ${ml} (${brl(rr)} por mês), ${ano} fecharia perto de ${brl(proj)}, ${pct(Math.abs(pd))} ${pd>=0?'abaixo':'acima'} do orçado anual.`);
+ const sv=ks.filter(k=>byK[k].o===0&&byK[k].r>0);
+ if(sv.length)ins.push(`Gastos sem verba prevista no orçado: ${sv.join(', ')} (${brl(sum(sv.map(k=>byK[k].r)))}).`);
+ const un=ks.filter(k=>byK[k].r===0&&byK[k].o>0);
+ if(un.length)ins.push(`Sem lançamentos no realizado: ${un.join(', ')}. São ${brl(sum(un.map(k=>byK[k].o)))} do orçado ainda não usados.`);
+ $('ins').innerHTML=ins.map(t=>`<li>${t}</li>`).join('');
+ S={ano,n,ks,byK,realM,orcM};draw();
+}
 function draw(){
+ if(!S)return;
+ const{ano,n,ks,byK,realM,orcM}=S;
  charts.forEach(c=>c.destroy());charts=[];
  const cs=getComputedStyle(document.documentElement),g=p=>cs.getPropertyValue(p).trim();
  const mut=g('--mut'),line=g('--line'),real=g('--real'),orc=g('--orc');
  Chart.defaults.font.family='"IBM Plex Sans",system-ui,sans-serif';Chart.defaults.color=mut;
- const sc=(st)=>({x:{stacked:st,grid:{display:false}},y:{stacked:st,grid:{color:line},ticks:{callback:v=>v.toLocaleString('pt-BR')}}});
+ const sc=st=>({x:{stacked:st,grid:{display:false}},y:{stacked:st,grid:{color:line},ticks:{callback:v=>v.toLocaleString('pt-BR')}}});
  const tip={callbacks:{label:c=>' '+c.dataset.label+': '+brl(c.parsed.y)}};
  const base={responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{boxWidth:12}},tooltip:tip}};
- charts.push(new Chart('c1',{type:'bar',data:{labels:M,datasets:[{label:D.real.rot,data:realM,backgroundColor:real,borderRadius:3},{label:D.orc.rot,data:orcM,backgroundColor:orc,borderRadius:3}]},options:{...base,scales:sc(false)}}));
+ const lr='Realizado '+ano,lo='Orçado '+ano;
+ charts.push(new Chart('c1',{type:'bar',data:{labels:M,datasets:[{label:lr,data:realM,backgroundColor:real,borderRadius:3},{label:lo,data:orcM,backgroundColor:orc,borderRadius:3}]},options:{...base,scales:sc(false)}}));
  let a=0,b=0;
  const cr=realM.map(v=>v==null?null:(a+=v)),cb=orcM.map(v=>b+=v);
- charts.push(new Chart('c2',{type:'line',data:{labels:M,datasets:[{label:D.real.rot,data:cr,borderColor:real,backgroundColor:real,tension:.25,pointRadius:3},{label:D.orc.rot,data:cb,borderColor:orc,backgroundColor:orc,borderDash:[6,4],tension:.25,pointRadius:3}]},options:{...base,scales:sc(false)}}));
- const pal=[real,'#6aa9bd',orc,'#8a94a3','#7c5aa6','#3f9e7a','#c2604f','#b8a46a'];
- charts.push(new Chart('c3',{type:'bar',data:{labels:[D.real.rot,D.orc.rot],datasets:keys.map((k,i)=>({label:k,data:[byK[k].r/n,byK[k].o/n],backgroundColor:pal[i],borderRadius:2}))},options:{...base,scales:sc(true)}}));
+ charts.push(new Chart('c2',{type:'line',data:{labels:M,datasets:[{label:lr,data:cr,borderColor:real,backgroundColor:real,tension:.25,pointRadius:3},{label:lo,data:cb,borderColor:orc,backgroundColor:orc,borderDash:[6,4],tension:.25,pointRadius:3}]},options:{...base,scales:sc(false)}}));
+ const pal=i=>`hsl(${(i*47+195)%360} ${i%2?45:60}% ${i%3?55:42}%)`;
+ charts.push(new Chart('c3',{type:'bar',data:{labels:[lr,lo],datasets:ks.map((k,i)=>({label:k,data:[byK[k].r/n,byK[k].o/n],backgroundColor:pal(i),borderRadius:2}))},options:{...base,scales:sc(true)}}));
 }
-draw();
+const anos=Object.keys(ANOS).sort().reverse(),sel=$('ano');
+sel.innerHTML=anos.map(a=>`<option>${a}</option>`).join('');
+sel.hidden=anos.length<2;
+sel.onchange=()=>render(sel.value);
+render(anos[0]);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);
 </script>
 </body>
